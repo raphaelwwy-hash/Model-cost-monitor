@@ -1,0 +1,20 @@
+{
+  "platforms": [
+    {
+      "name": "DeepSeek",
+      "shortName": "D",
+      "emoji": "🔵",
+      "endpoint": "https://api.deepseek.com/user/balance",
+      "type": "deepseek",
+      "apiKey": ""
+    },
+    {
+      "name": "Kimi",
+      "shortName": "K",
+      "emoji": "🟣",
+      "endpoint": "https://api.moonshot.cn/v1/users/me/balance",
+      "type": "kimi",
+      "apiKey": ""
+    }
+  ]
+}
