@@ -1,61 +1,61 @@
 # model-cost-monitor
 
-> macOS 菜单栏 AI 平台余额监控 — DeepSeek / Kimi / OpenRouter 余额实时追踪
+> macOS menu bar app for real-time AI platform balance monitoring — DeepSeek, Kimi, OpenRouter, and more
 
-## 功能
+## Features
 
-- 多平台余额实时显示在 macOS 菜单栏
-- 多选通道，自由组合展示（勾选持久化，重启不丢）
-- 每 15 分钟自动刷新 + 手动刷新（快捷键 `R`）
-- 拆分明细（充值/赠送/现金/代金券）
-- 启动失败自动重试（间隔 5s / 15s / 30s）
-- 配置驱动 — 加新平台只改 JSON，不改代码
-- 原生 Swift 编写，零外部依赖，编译后约 350KB
+- Multi-platform balance display in macOS menu bar
+- Toggle individual platforms on/off (persisted across restarts)
+- Auto-refresh every 15 minutes + manual refresh (shortcut `R`)
+- Detailed breakdown (topped-up / granted / cash / voucher)
+- Auto-retry on startup failure (5s / 15s / 30s intervals)
+- Config-driven — add new platforms by editing JSON, no code changes
+- Native Swift, zero dependencies, ~380 lines
 
-## 安装
+## Installation
 
 ```bash
-# 编译
+# Compile
 swiftc -o model-cost-monitor main.swift -framework AppKit -framework Foundation
 
-# 打包 .app
+# Package as .app
 mkdir -p model-cost-monitor.app/Contents/MacOS
 cp model-cost-monitor model-cost-monitor.app/Contents/MacOS/
 cp Info.plist model-cost-monitor.app/Contents/
 cp -r Resources/ model-cost-monitor.app/Contents/ 2>/dev/null
 cp -R model-cost-monitor.app /Applications/
 
-# 运行
+# Launch
 open /Applications/model-cost-monitor.app
 ```
 
-首次运行后在菜单栏出现 `💰 --`，此时需要配置平台。
+On first launch, you'll see `💰 --` in the menu bar. Configure your platforms next.
 
-## 配置
+## Configuration
 
 ```bash
-# 打开配置（也可以从菜单栏点「✏️ 编辑配置」）
+# Open config (or click "✏️ Edit Config" from the menu bar)
 mkdir -p ~/.config/model-cost-monitor
 cp config.example.json ~/.config/model-cost-monitor/config.json
 open -t ~/.config/model-cost-monitor/config.json
 ```
 
-在 `platforms` 数组中填入各平台的 API Key，存盘后点「🔄 手动刷新」即可。
+Fill in your API keys under `platforms`, save, then click "🔄 Refresh".
 
-App 自动对配置文件设置 `chmod 600`（仅当前用户可读写）。
+The app automatically sets `chmod 600` on the config file (owner read/write only).
 
-## 预置平台
+## Built-in Platforms
 
-| type | 平台 | 只需填 Key |
-|------|------|-----------|
+| type | Platform | Just fill in the key |
+|------|----------|---------------------|
 | `deepseek` | DeepSeek | ✅ |
 | `kimi` | Kimi | ✅ |
 | `openrouter` | OpenRouter | ✅ |
-| `generic` | 任意平台 | 需自己填 `totalPath` + `lineItems` |
+| `generic` | Any platform | Fill in `totalPath` + `lineItems` |
 
-## 添加新平台（generic）
+## Adding a Custom Platform (generic)
 
-在 `platforms` 数组追加一条：
+Add an entry to the `platforms` array:
 
 ```json
 {
@@ -66,23 +66,23 @@ App 自动对配置文件设置 `chmod 600`（仅当前用户可读写）。
   "type": "generic",
   "totalPath": "hard_limit_usd",
   "lineItems": [
-    { "label": "已用额度", "path": "total_usage" }
+    { "label": "Usage", "path": "total_usage" }
   ]
 }
 ```
 
-- `totalPath`：JSON 中余额字段的路径，支持点号分隔（如 `data.balance`）
-- `lineItems[].path`：明细字段路径
-- 支持数组索引语法：`items[0].value`
+- `totalPath`: JSON path to the balance field, dot-separated (e.g. `data.balance`)
+- `lineItems[].path`: JSON path for each detail line
+- Array index syntax supported: `items[0].value`
 
-## 安全模型
+## Security
 
-| 层级 | 措施 |
-|------|------|
-| 存储 | API Key 存 `~/.config/model-cost-monitor/config.json`（`chmod 600`，仅当前用户可读写） |
-| 传输 | 仅 HTTPS 直连各平台 API，不经过第三方服务器 |
-| 隐私 | 无遥测、无分析、无自动更新、无后台联网（除查询 API 外） |
-| 代码 | 开源可审计，约 380 行 Swift |
+| Layer | Measure |
+|-------|---------|
+| Storage | API keys in `~/.config/model-cost-monitor/config.json` (`chmod 600`, owner-only) |
+| Transport | HTTPS direct to each platform API, no third-party servers |
+| Privacy | No telemetry, no analytics, no auto-update, no background networking (except API queries) |
+| Code | Open source, auditable, ~380 lines of Swift |
 
 ## License
 
