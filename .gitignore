@@ -1,5 +1,13 @@
 # 编译产物
+model-cost-monitor
 AIBalance
+
+# 图标中间产物
+icon.iconset/
+icon.png
+icon_preview.png
+icon_preview2.png
+icon.icns
 
 # macOS
 .DS_Store

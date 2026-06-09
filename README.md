@@ -1,25 +1,32 @@
 # model-cost-monitor
 
-> macOS 菜单栏 AI 平台余额监控 — 实时追踪 DeepSeek、Kimi、OpenRouter 等 API 余额
+> macOS 菜单栏 AI 平台余额监控 — DeepSeek / Kimi / OpenRouter 余额实时追踪
 
 ## 功能
 
 - 多平台余额实时显示在 macOS 菜单栏
-- 多选通道，自由组合展示
-- 每 5 分钟自动刷新 + 手动刷新（快捷键 R）
+- 多选通道，自由组合展示（勾选持久化，重启不丢）
+- 每 15 分钟自动刷新 + 手动刷新（快捷键 `R`）
 - 拆分明细（充值/赠送/现金/代金券）
-- **API Key 存储于 macOS Keychain，硬件加密，配置文件不含明文 Key**
+- 启动失败自动重试（间隔 5s / 15s / 30s）
 - 配置驱动 — 加新平台只改 JSON，不改代码
-- 原生 Swift 编写，零外部依赖，编译后仅 ~200KB
+- 原生 Swift 编写，零外部依赖，编译后约 350KB
 
 ## 安装
 
 ```bash
 # 编译
-swiftc -o AIBalance main.swift -framework AppKit -framework Foundation -framework Security
+swiftc -o model-cost-monitor main.swift -framework AppKit -framework Foundation
+
+# 打包 .app
+mkdir -p model-cost-monitor.app/Contents/MacOS
+cp model-cost-monitor model-cost-monitor.app/Contents/MacOS/
+cp Info.plist model-cost-monitor.app/Contents/
+cp -r Resources/ model-cost-monitor.app/Contents/ 2>/dev/null
+cp -R model-cost-monitor.app /Applications/
 
 # 运行
-./AIBalance
+open /Applications/model-cost-monitor.app
 ```
 
 首次运行后在菜单栏出现 `💰 --`，此时需要配置平台。
@@ -35,7 +42,7 @@ open -t ~/.config/model-cost-monitor/config.json
 
 在 `platforms` 数组中填入各平台的 API Key，存盘后点「🔄 手动刷新」即可。
 
-**首次填入 Key 后，App 会自动将 Key 迁移到 macOS Keychain（加密存储），并清除 JSON 中的明文 Key。**
+App 自动对配置文件设置 `chmod 600`（仅当前用户可读写）。
 
 ## 预置平台
 
@@ -72,10 +79,10 @@ open -t ~/.config/model-cost-monitor/config.json
 
 | 层级 | 措施 |
 |------|------|
-| 存储 | API Key 存 macOS Keychain（硬件加密），配置文件不含 Key |
+| 存储 | API Key 存 `~/.config/model-cost-monitor/config.json`（`chmod 600`，仅当前用户可读写） |
 | 传输 | 仅 HTTPS 直连各平台 API，不经过第三方服务器 |
 | 隐私 | 无遥测、无分析、无自动更新、无后台联网（除查询 API 外） |
-| 代码 | 开源可审计，436 行 Swift |
+| 代码 | 开源可审计，约 380 行 Swift |
 
 ## License
 

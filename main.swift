@@ -1,6 +1,5 @@
 import AppKit
 import Foundation
-import Security
 
 // MARK: - Config
 struct LineItem: Codable {
@@ -14,7 +13,7 @@ struct PlatformConfig: Codable {
     let emoji: String
     let endpoint: String
     let type: String
-    var apiKey: String?
+    let apiKey: String?
     let totalPath: String?
     let lineItems: [LineItem]?
 }
@@ -117,8 +116,6 @@ func parseOpenRouter(_ cfg: PlatformConfig, _ key: String) async -> PlatformResu
     } catch { return nil }
 }
 
-// ── Generic parser ──
-
 func valueAtPath(_ json: Any, _ path: String) -> Double? {
     let keys = path.split(separator: ".").map(String.init)
     var current: Any = json
@@ -163,52 +160,6 @@ let parsers: [String: Parser] = [
     "generic": parseGeneric,
 ]
 
-// ====================================================================
-// Keychain
-// ====================================================================
-
-func kcLabel(_ shortName: String) -> String {
-    return "model-cost-monitor.\(shortName)"
-}
-
-func saveKeychain(_ shortName: String, _ key: String) {
-    let label = kcLabel(shortName)
-    deleteKeychain(shortName)
-    let query: [String: Any] = [
-        kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "model-cost-monitor",
-        kSecAttrAccount as String: label,
-        kSecValueData as String: key.data(using: .utf8)!,
-        kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
-    ]
-    SecItemAdd(query as CFDictionary, nil)
-}
-
-func loadKeychain(_ shortName: String) -> String? {
-    let label = kcLabel(shortName)
-    let query: [String: Any] = [
-        kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "model-cost-monitor",
-        kSecAttrAccount as String: label,
-        kSecMatchLimit as String: kSecMatchLimitOne,
-        kSecReturnData as String: true,
-    ]
-    var item: CFTypeRef?
-    guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-          let data = item as? Data else { return nil }
-    return String(data: data, encoding: .utf8)
-}
-
-func deleteKeychain(_ shortName: String) {
-    let label = kcLabel(shortName)
-    let query: [String: Any] = [
-        kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "model-cost-monitor",
-        kSecAttrAccount as String: label,
-    ]
-    SecItemDelete(query as CFDictionary)
-}
-
 // MARK: - Menu Bar App
 class BalanceApp: NSObject, NSApplicationDelegate {
     var statusItem: NSStatusItem!
@@ -216,11 +167,12 @@ class BalanceApp: NSObject, NSApplicationDelegate {
     var balances: [PlatformResult] = []
     var errors: [String] = []
     var selectedIndices: Set<Int> = []
+    var isFetching = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupMenuBar()
         DispatchQueue.main.async { [weak self] in self?.fetchBalances() }
-        timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 900, repeats: true) { [weak self] _ in
             DispatchQueue.main.async { self?.fetchBalances() }
         }
     }
@@ -230,51 +182,37 @@ class BalanceApp: NSObject, NSApplicationDelegate {
         statusItem.button?.title = "💰 --"
     }
 
-    // ── 获取 Key：Keychain 优先，回退到配置明文 ──
-    func getApiKey(_ cfg: PlatformConfig) -> String {
-        if let kc = loadKeychain(cfg.shortName) { return kc }
-        return cfg.apiKey ?? ""
-    }
-
-    // ── 迁移明文 Key 到 Keychain ──
-    func importAllKeys(_ config: inout Config) -> Bool {
-        var changed = false
-        for i in 0..<config.platforms.count {
-            let cfg = config.platforms[i]
-            if let plainKey = cfg.apiKey, !plainKey.isEmpty {
-                saveKeychain(cfg.shortName, plainKey)
-                config.platforms[i].apiKey = nil
-                changed = true
-            }
-        }
-        if changed { saveConfig(config) }
-        return changed
-    }
-
     func fetchBalances() {
+        guard !isFetching else { return }
+        isFetching = true
         Task {
             await doFetch()
             await MainActor.run { updateMenu() }
+            if balances.isEmpty && !errors.isEmpty {
+                for delay in [5.0, 15.0, 30.0] {
+                    try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                    await doFetch()
+                    await MainActor.run { updateMenu() }
+                    if !balances.isEmpty { break }
+                }
+            }
+            isFetching = false
         }
     }
 
     func doFetch() async {
         let config = loadConfig()
-        let prevCount = balances.count
         balances = []
         errors = []
 
-        guard var config = config, !config.platforms.isEmpty else {
+        guard let config = config, !config.platforms.isEmpty else {
             await MainActor.run { statusItem.button?.title = "⚙️" }
             errors.append("编辑: \(configPath())")
             return
         }
 
-        // 导入任何明文 Key
-        let _ = importAllKeys(&config)
-
         for cfg in config.platforms {
-            let key = getApiKey(cfg)
+            let key = cfg.apiKey ?? ""
             guard !key.isEmpty else { continue }
             guard let parser = parsers[cfg.type] else {
                 errors.append("\(cfg.name): 未知类型 \(cfg.type)")
@@ -287,17 +225,24 @@ class BalanceApp: NSObject, NSApplicationDelegate {
             }
         }
 
-        if selectedIndices.isEmpty || balances.count != prevCount {
-            selectedIndices = Set(0..<balances.count)
+        if selectedIndices.isEmpty {
+            var idx = 0
+            for cfg in config.platforms {
+                guard let key = cfg.apiKey, !key.isEmpty else { continue }
+                let udKey = "platform_enabled_\(cfg.name)"
+                if UserDefaults.standard.object(forKey: udKey) == nil || UserDefaults.standard.bool(forKey: udKey) {
+                    selectedIndices.insert(idx)
+                }
+                idx += 1
+            }
         }
     }
 
     func updateMenu() {
         let menu = NSMenu()
 
-        // ── 上段：可选择通道 ──
         for (idx, b) in balances.enumerated() {
-            let txt = String(format: "\(b.config.emoji) %@  ¥%.2f", b.config.name, b.total)
+            let txt = "\(b.config.emoji) \(b.config.name)"
             let item = NSMenuItem(title: txt, action: #selector(togglePlatform(_:)), keyEquivalent: "")
             item.target = self
             item.tag = idx
@@ -307,7 +252,6 @@ class BalanceApp: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
-        // ── 明细 ──
         let detailHeader = NSMenuItem(title: "明细", action: nil, keyEquivalent: "")
         detailHeader.attributedTitle = NSAttributedString(
             string: "明细",
@@ -332,7 +276,6 @@ class BalanceApp: NSObject, NSApplicationDelegate {
             menu.addItem(.separator())
         }
 
-        // ── 操作 ──
         let refreshItem = NSMenuItem(title: "🔄 手动刷新", action: #selector(refreshNow), keyEquivalent: "r")
         refreshItem.target = self
         menu.addItem(refreshItem)
@@ -354,7 +297,6 @@ class BalanceApp: NSObject, NSApplicationDelegate {
 
         statusItem.menu = menu
 
-        // ── 菜单栏标题 ──
         if balances.isEmpty && errors.isEmpty {
             statusItem.button?.title = "⚙️"
         } else if balances.isEmpty {
@@ -378,6 +320,10 @@ class BalanceApp: NSObject, NSApplicationDelegate {
             selectedIndices.remove(idx)
         } else {
             selectedIndices.insert(idx)
+        }
+        if idx < balances.count {
+            let udKey = "platform_enabled_\(balances[idx].config.name)"
+            UserDefaults.standard.set(selectedIndices.contains(idx), forKey: udKey)
         }
         let sorted = balances.enumerated()
             .filter { selectedIndices.contains($0.offset) }
@@ -425,6 +371,8 @@ class BalanceApp: NSObject, NSApplicationDelegate {
         encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
         guard let data = try? encoder.encode(config) else { return }
         try? data.write(to: URL(fileURLWithPath: path))
+        let file = URL(fileURLWithPath: path)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
     }
 }
 
